@@ -3,7 +3,9 @@ package com.template.connect;
 import com.template.todos.Todo;
 import com.template.todos.TodoRepository;
 import com.template.todos.TodoService;
+import com.template.todos.v1.CompleteTodoRequest;
 import com.template.todos.v1.CreateTodoRequest;
+import com.template.todos.v1.DeleteTodoRequest;
 import com.template.todos.v1.GetTodosRequest;
 import com.template.todos.v1.GetTodosResponse;
 import com.template.todos.v1.TodosServiceGrpc;
@@ -30,6 +32,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(
@@ -97,6 +101,59 @@ class ConnectEndpointTest {
 
         assertThat(protoTodo.getId()).isEqualTo(todoId.toString());
         assertThat(protoTodo.getTitle()).isEqualTo("New Todo");
+    }
+
+    @Test
+    void createTodo_shouldTrimTheTitle() {
+        Todo todo = new Todo(UUID.randomUUID(), TEST_USER, "Buy milk", null, Instant.now());
+        when(todoService.createTodo(eq(TEST_USER), eq("Buy milk"))).thenReturn(Mono.just(todo));
+
+        authenticated().call(
+            TodosServiceGrpc.getCreateTodoMethod(),
+            CreateTodoRequest.newBuilder().setTitle("  Buy milk  ").build());
+
+        verify(todoService).createTodo(TEST_USER, "Buy milk");
+    }
+
+    @Test
+    void createTodo_shouldRejectABlankTitleAsInvalidArgument() {
+        ConnectError error = authenticated().callExpectingError(
+            TodosServiceGrpc.getCreateTodoMethod(),
+            CreateTodoRequest.newBuilder().setTitle("   ").build());
+
+        assertThat(error.code()).isEqualTo("invalid_argument");
+        verifyNoInteractions(todoService);
+    }
+
+    @Test
+    void createTodo_shouldRejectATitleOverTheLimitAsInvalidArgument() {
+        ConnectError error = authenticated().callExpectingError(
+            TodosServiceGrpc.getCreateTodoMethod(),
+            CreateTodoRequest.newBuilder().setTitle("x".repeat(501)).build());
+
+        assertThat(error.code()).isEqualTo("invalid_argument");
+        verifyNoInteractions(todoService);
+    }
+
+    @Test
+    void completeTodo_shouldRejectAnUnparseableIdAsInvalidArgument() {
+        // The web's optimistic "temp-" ids used to reach UUID.fromString and come back as internal.
+        ConnectError error = authenticated().callExpectingError(
+            TodosServiceGrpc.getCompleteTodoMethod(),
+            CompleteTodoRequest.newBuilder().setId("temp-123").build());
+
+        assertThat(error.code()).isEqualTo("invalid_argument");
+        verifyNoInteractions(todoService);
+    }
+
+    @Test
+    void deleteTodo_shouldRejectAnUnparseableIdAsInvalidArgument() {
+        ConnectError error = authenticated().callExpectingError(
+            TodosServiceGrpc.getDeleteTodoMethod(),
+            DeleteTodoRequest.newBuilder().setId("temp-123").build());
+
+        assertThat(error.code()).isEqualTo("invalid_argument");
+        verifyNoInteractions(todoService);
     }
 
     @Test

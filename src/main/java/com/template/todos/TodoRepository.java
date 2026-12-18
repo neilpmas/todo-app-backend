@@ -7,6 +7,6 @@ import reactor.core.publisher.Mono;
 import java.util.UUID;
 
 public interface TodoRepository extends ReactiveCrudRepository<Todo, UUID> {
-    Flux<Todo> findAllByUserId(String userId);
+    Flux<Todo> findAllByUserIdOrderByCreatedAtAscIdAsc(String userId);
     Mono<Todo> findByIdAndUserId(UUID id, String userId);
 }
