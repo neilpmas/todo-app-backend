@@ -33,8 +33,15 @@ public class TodosGrpcService extends TodosServiceGrpc.TodosServiceImplBase {
     @Override
     public void createTodo(CreateTodoRequest request, StreamObserver<com.template.todos.v1.Todo> responseObserver) {
         String userId = getUserId();
+        String title;
+        try {
+            title = TodoTitle.normalize(request.getTitle());
+        } catch (IllegalArgumentException e) {
+            responseObserver.onError(Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
+            return;
+        }
         com.template.todos.Todo todo = Objects.requireNonNull(
-            todoService.createTodo(userId, request.getTitle()).block(),
+            todoService.createTodo(userId, title).block(),
             "createTodo returned an empty result; repository.save is expected to always emit the persisted Todo");
         responseObserver.onNext(mapToProto(todo));
         responseObserver.onCompleted();
@@ -56,7 +63,11 @@ public class TodosGrpcService extends TodosServiceGrpc.TodosServiceImplBase {
     @Override
     public void completeTodo(CompleteTodoRequest request, StreamObserver<com.template.todos.v1.Todo> responseObserver) {
         String userId = getUserId();
-        com.template.todos.Todo todo = todoService.completeTodo(userId, UUID.fromString(request.getId())).block();
+        UUID id = parseId(request.getId(), responseObserver);
+        if (id == null) {
+            return;
+        }
+        com.template.todos.Todo todo = todoService.completeTodo(userId, id).block();
         if (todo != null) {
             responseObserver.onNext(mapToProto(todo));
             responseObserver.onCompleted();
@@ -68,12 +79,29 @@ public class TodosGrpcService extends TodosServiceGrpc.TodosServiceImplBase {
     @Override
     public void deleteTodo(DeleteTodoRequest request, StreamObserver<DeleteTodoResponse> responseObserver) {
         String userId = getUserId();
-        Boolean deleted = todoService.deleteTodo(userId, UUID.fromString(request.getId())).block();
+        UUID id = parseId(request.getId(), responseObserver);
+        if (id == null) {
+            return;
+        }
+        Boolean deleted = todoService.deleteTodo(userId, id).block();
         if (Boolean.TRUE.equals(deleted)) {
             responseObserver.onNext(DeleteTodoResponse.newBuilder().setSuccess(true).build());
             responseObserver.onCompleted();
         } else {
             responseObserver.onError(Status.NOT_FOUND.withDescription("Todo not found").asRuntimeException());
+        }
+    }
+
+    /**
+     * Parses a todo id, or answers {@code invalid_argument} and returns null. An
+     * unparseable id used to surface as {@code internal} (a 500 and a Sentry event).
+     */
+    private static UUID parseId(String id, StreamObserver<?> responseObserver) {
+        try {
+            return UUID.fromString(id);
+        } catch (IllegalArgumentException e) {
+            responseObserver.onError(Status.INVALID_ARGUMENT.withDescription("Invalid todo id").asRuntimeException());
+            return null;
         }
     }
 

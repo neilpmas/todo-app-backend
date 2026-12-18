@@ -5,8 +5,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import reactor.test.StepVerifier;
 
+import java.time.Instant;
 import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,6 +54,41 @@ class TodoServiceIT extends AbstractIntegrationTest {
 
         StepVerifier.create(todoService.getTodos(userId1))
             .expectNextCount(2)
+            .verifyComplete();
+    }
+
+    @Test
+    void testGetTodosReturnsOldestFirst() {
+        String userId = "user-1";
+        Instant now = Instant.now();
+        // Saved newest first, so insertion order and creation order differ.
+        todoRepository.save(new Todo(null, userId, "Second", null, now)).block();
+        todoRepository.save(new Todo(null, userId, "First", null, now.minusSeconds(60))).block();
+
+        StepVerifier.create(todoService.getTodos(userId).map(Todo::title))
+            .expectNext("First", "Second")
+            .verifyComplete();
+    }
+
+    @Test
+    void testDatabaseRejectsABlankTitle() {
+        // Saved through the repository, so TodoTitle doesn't run: this is the CHECK constraint.
+        StepVerifier.create(todoRepository.save(new Todo(null, "user-1", " \t ", null, Instant.now())))
+            .expectError(DataIntegrityViolationException.class)
+            .verify();
+    }
+
+    @Test
+    void testDatabaseRejectsATitleOverTheLimit() {
+        StepVerifier.create(todoRepository.save(new Todo(null, "user-1", "x".repeat(501), null, Instant.now())))
+            .expectError(DataIntegrityViolationException.class)
+            .verify();
+    }
+
+    @Test
+    void testDatabaseAcceptsATitleAtTheLimit() {
+        StepVerifier.create(todoRepository.save(new Todo(null, "user-1", "x".repeat(500), null, Instant.now())))
+            .expectNextCount(1)
             .verifyComplete();
     }
 

@@ -24,9 +24,13 @@ public class TodoService {
         this.repository = repository;
     }
 
+    /**
+     * Errors with {@link IllegalArgumentException}, without saving, if the title
+     * breaks {@link TodoTitle}'s rule.
+     */
     public Mono<Todo> createTodo(String userId, String title) {
-        Todo todo = new Todo(null, userId, title, null, Instant.now());
-        return repository.save(todo)
+        return Mono.fromCallable(() -> new Todo(null, userId, TodoTitle.normalize(title), null, Instant.now()))
+            .flatMap(repository::save)
             .doOnNext(saved -> log.atInfo()
                 .addKeyValue("action", "create")
                 .addKeyValue("userId", userId)
@@ -35,7 +39,8 @@ public class TodoService {
     }
 
     public Flux<Todo> getTodos(String userId) {
-        return repository.findAllByUserId(userId);
+        // Oldest first, so the list keeps its order across reloads.
+        return repository.findAllByUserIdOrderByCreatedAtAscIdAsc(userId);
     }
 
     public Mono<Todo> completeTodo(String userId, UUID id) {
