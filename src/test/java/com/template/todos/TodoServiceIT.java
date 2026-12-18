@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import reactor.test.StepVerifier;
 
 import java.time.Instant;
@@ -66,6 +67,28 @@ class TodoServiceIT extends AbstractIntegrationTest {
 
         StepVerifier.create(todoService.getTodos(userId).map(Todo::title))
             .expectNext("First", "Second")
+            .verifyComplete();
+    }
+
+    @Test
+    void testDatabaseRejectsABlankTitle() {
+        // Saved through the repository, so TodoTitle doesn't run: this is the CHECK constraint.
+        StepVerifier.create(todoRepository.save(new Todo(null, "user-1", " \t ", null, Instant.now())))
+            .expectError(DataIntegrityViolationException.class)
+            .verify();
+    }
+
+    @Test
+    void testDatabaseRejectsATitleOverTheLimit() {
+        StepVerifier.create(todoRepository.save(new Todo(null, "user-1", "x".repeat(501), null, Instant.now())))
+            .expectError(DataIntegrityViolationException.class)
+            .verify();
+    }
+
+    @Test
+    void testDatabaseAcceptsATitleAtTheLimit() {
+        StepVerifier.create(todoRepository.save(new Todo(null, "user-1", "x".repeat(500), null, Instant.now())))
+            .expectNextCount(1)
             .verifyComplete();
     }
 
